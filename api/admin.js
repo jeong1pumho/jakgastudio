@@ -1,6 +1,7 @@
 const {root,key,ready,query,send,admin,selected}=require('../lib/core');
 const {cleanHtml}=require('../lib/rich');
 const {notify}=require('../lib/indexnow');
+const {managed}=require('../lib/cms-image');
 const MAX_PHOTOS=20;
 // Calendar-only NEWS display dates. These fields are not linked to room schedules.
 function validCalendarDate(value){
@@ -12,7 +13,7 @@ module.exports=async(req,res)=>{try{
  if(req.query?.action==='analytics')return require('../lib/site-analytics')(req,res);
  if(req.query?.action==='visit-analytics')return require('../lib/visit-analytics')(req,res);
  if(req.query?.action==='clarity-collect')return require('../lib/clarity-collect')(req,res);
- if(req.method==='GET'&&req.query.action==='config')return send(res,200,{configured:ready(),url:root(),key:key(),maxPhotos:MAX_PHOTOS});
+ if(req.method==='GET'&&req.query.action==='config')return send(res,200,{configured:ready(),url:root(),key:key(),maxPhotos:MAX_PHOTOS,managedMedia:process.env.CMS_MANAGED_MEDIA_ENABLED==='true'&&root()==='https://dolgltddpnxzwlqigtjw.supabase.co'});
  if(req.method==='POST'&&req.body?.action==='refresh'){
   const refreshToken=req.body.refresh_token;
   if(typeof refreshToken!=='string'||!refreshToken||refreshToken.length>4096)
@@ -35,6 +36,39 @@ module.exports=async(req,res)=>{try{
   return send(res,200,{token,expires_in:data.expires_in,refresh_token:data.refresh_token});
  }
  const token=await admin(req);
+ if(req.method==='POST'&&req.query.action==='cleanup-news-upload'){
+  if(root()!=='https://dolgltddpnxzwlqigtjw.supabase.co'||process.env.CMS_MEDIA_DELETION_ENABLED!=='true'){
+   return send(res,403,{error:'테스트 사진 정리가 활성화되지 않았습니다.'});
+  }
+  const [job]=await query('/rest/v1/rpc/claim_test_news_upload_cleanup','POST',{},token);
+  if(!job)return send(res,200,{status:'empty'});
+  await fetch(root()+'/storage/v1/object/news-media',{
+   method:'DELETE',headers:{apikey:key(),Authorization:'Bearer '+token,'Content-Type':'application/json'},
+   body:JSON.stringify({prefixes:[job.name]}),signal:AbortSignal.timeout(20000)
+  }).catch(()=>null);
+  const cleared=await query('/rest/v1/rpc/finish_test_news_upload_cleanup','POST',job,token);
+  return send(res,cleared?200:503,{status:cleared?'cleared':'retry'});
+ }
+ if(req.method==='POST'&&req.query.action==='register-news-upload'){
+  if(root()!=='https://dolgltddpnxzwlqigtjw.supabase.co')return send(res,403,{error:'운영 저장소에서만 등록할 수 있습니다.'});
+  const name=req.body?.name;
+  if(typeof name!=='string'||!/^posts\/tracked-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp$/.test(name)){
+   return send(res,400,{error:'사진 경로가 올바르지 않습니다.'});
+  }
+  const registered='/rest/v1/test_news_uploads?select=object_name';
+  try{await query(registered,'POST',{object_name:name},token);}
+  catch(error){
+   if(error.status!==409)throw error;
+   const existing=await query(registered+'&object_name=eq.'+encodeURIComponent(name),'GET',undefined,token);
+   if(!existing.length)throw error;
+  }
+  return send(res,200,{registered:true});
+ }
+ if(req.method==='GET'&&req.query.action==='media-inventory'){
+  if(root()!=='https://dolgltddpnxzwlqigtjw.supabase.co')return send(res,403,{error:'운영 저장소에서만 확인할 수 있습니다.'});
+  const buckets=await query('/rest/v1/test_media_inventory?select=*&order=bucket_id','GET',undefined,token);
+  return send(res,200,{buckets});
+ }
  if(req.method==='GET'){
   const items=[];
   for(let offset=0;offset<10000;offset+=200){
@@ -51,7 +85,7 @@ module.exports=async(req,res)=>{try{
   const images=b.images||[];
   if(!Array.isArray(images)||images.length>MAX_PHOTOS)return send(res,400,{error:'사진은 최대 20장입니다'});
   const prefix=root()+'/storage/v1/object/public/news-media/';
-  if(!images.every(x=>typeof x==='string'&&x.startsWith(prefix)&&x.length<1000))return send(res,400,{error:'허용되지 않은 사진 주소'});
+  if(!images.every(x=>managed(x,'news')||typeof x==='string'&&x.startsWith(prefix)&&x.length<1000))return send(res,400,{error:'허용되지 않은 사진 주소'});
   const slug=String(b.slug||('news-'+Date.now())).toLowerCase().trim();
   if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))return send(res,400,{error:'URL 주소 오류'});
   const status=String(b.status||'ongoing');
