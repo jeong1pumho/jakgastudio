@@ -52,7 +52,7 @@ module.exports=async(req,res)=>{
   rows=rows.map(publicPhotos);
   let body='',script='',sessions=[];
   if(rows[0]?.operator_type==='studio'){
-    const links=await query('/rest/v1/calendar_event_news?select=schedule_events(id,event_date,start_time,end_time)&news_post_id=eq.'+encodeURIComponent(rows[0].id));
+    const links=await query('/rest/v1/calendar_event_news?select=schedule_events(id,category,event_date,event_end_date,start_time,end_time)&news_post_id=eq.'+encodeURIComponent(rows[0].id));
     sessions=links.map(link=>link.schedule_events).filter(Boolean).sort((a,b)=>(a.event_date+a.start_time).localeCompare(b.event_date+b.start_time));
   }
   if(listing){
@@ -67,7 +67,7 @@ module.exports=async(req,res)=>{
     '<div class="event-tags">'+[eventLabels[p.event_type],operatorLabels[p.operator_type]].filter(Boolean).map(x=>'<span class="event-tag">'+esc(x)+'</span>').join('')+'</div>'+
     (p.operator_type==='rental'&&p.external_organizer?'<p class="event-owner"><strong>주최</strong> '+esc(p.external_organizer)+' &nbsp;·&nbsp; <strong>장소</strong> 작가작업실 JEJU (제주 이호테우)</p>':
       p.operator_type==='studio'?'<p class="event-owner"><strong>운영</strong> 작가작업실 JEJU</p>':'');
-    if(sessions.length)body+='<p class="event-owner">'+sessions.map(e=>esc(e.event_date+' '+e.start_time.slice(0,5)+'–'+e.end_time.slice(0,5))).join('<br>')+'</p>';
+    if(sessions.length)body+='<p class="event-owner">'+sessions.map(e=>esc(e.category==='exhibition'?'전시 기간 '+e.event_date+' – '+e.event_end_date:e.event_date+' '+e.start_time.slice(0,5)+'–'+e.end_time.slice(0,5))).join('<br>')+'</p>';
     if(p.price_krw!=null)body+='<p class="event-owner"><strong>1인 참가비</strong> '+(p.price_krw===0?'무료':p.price_krw.toLocaleString('ko-KR')+'원')+'</p>';
     body+='<div class="photos" id="photos">'+images.map((img,i)=>'<button type="button" class="photo-button" data-viewer="'+i+'" data-full="'+esc(img)+'" aria-label="'+(i+1)+'번째 사진 크게 보기">'+thumbnail(previews[i]||img,displayBrand(p.title)+' 사진 '+(i+1),i===0)+'</button>').join('')+'</div>';
     body+='<article class="content">'+displayBrand(renderContent(p.content))+'</article>';
