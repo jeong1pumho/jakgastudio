@@ -131,5 +131,7 @@
       "destination": "/",
       "permanent": true
     }
-  ]
+  ],
+  "buildCommand": "node scripts/check-card-images.cjs && node scripts/build-key-visual.cjs",
+  "outputDirectory": "."
 }
